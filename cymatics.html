@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Cymatics — violin into sand</title>
+<style>
+  :root{
+    --void:#0a0d14; --panel:#0e121b; --plate-edge:#161b27;
+    --sand:#eef2f6; --phosphor:#7fe3d8; --ink:#aeb8c6; --ink-dim:#5b6472;
+    --hair:#1c2230;
+    --key-w:#e7ebf0; --key-w-dn:#b9c1cb; --key-b:#11151d; --key-b-dn:#2a3140;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;}
+  body{
+    background:radial-gradient(120% 80% at 50% -10%, #11161f 0%, var(--void) 60%) fixed;
+    color:var(--ink); font-family:"Helvetica Neue",Inter,system-ui,sans-serif;
+    display:flex;flex-direction:column;align-items:center;min-height:100%;
+    padding:18px 14px 26px;overflow-x:hidden;
+  }
+  .wrap{width:100%;max-width:640px;display:flex;flex-direction:column;gap:14px;}
+  header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;}
+  .eyebrow{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;
+    letter-spacing:.32em;text-transform:uppercase;color:var(--ink-dim);}
+  h1{margin:0;font-weight:300;font-size:clamp(20px,5.5vw,30px);letter-spacing:-.01em;
+    color:var(--sand);line-height:1;}
+  h1 b{font-weight:600;}
+  .sub{font-size:12px;color:var(--ink-dim);letter-spacing:.02em;text-align:right;}
+
+  .stage{position:relative;width:100%;aspect-ratio:1/1;border-radius:6px;
+    background:radial-gradient(130% 130% at 50% 50%, var(--plate-edge) 0%, var(--void) 70%);
+    border:1px solid var(--hair);overflow:hidden;}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block;}
+  .frameglow{position:absolute;inset:0;pointer-events:none;
+    box-shadow:inset 0 0 60px 8px rgba(0,0,0,.6);border-radius:6px;}
+  .nowebgl{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+    text-align:center;padding:24px;color:var(--ink);font-size:13px;line-height:1.5;}
+
+  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;
+    font-family:ui-monospace,monospace;font-size:11px;color:var(--ink-dim);}
+  .bar .grp{display:flex;align-items:center;gap:7px;background:var(--panel);
+    border:1px solid var(--hair);border-radius:5px;padding:6px 10px;}
+  .bar label{letter-spacing:.18em;text-transform:uppercase;}
+  .bar select{background:#070a10;color:var(--sand);border:1px solid var(--hair);
+    border-radius:4px;font-family:inherit;font-size:12px;padding:3px 6px;}
+
+  .readout{display:flex;align-items:stretch;font-family:ui-monospace,"SF Mono",Menlo,monospace;
+    border:1px solid var(--hair);border-radius:5px;overflow:hidden;background:var(--panel);}
+  .cell{padding:9px 12px;font-size:12.5px;display:flex;flex-direction:column;gap:3px;flex:1;
+    border-right:1px solid var(--hair);min-width:0;}
+  .cell:last-child{border-right:none;}
+  .cell .lab{font-size:9px;letter-spacing:.22em;text-transform:uppercase;color:var(--ink-dim);}
+  .cell .val{color:var(--ink);font-size:14px;letter-spacing:.02em;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis;}
+  .cell .val.live{color:var(--phosphor);}
+  .ctrl{display:flex;margin-left:auto;}
+  .ctrl button{background:none;border:none;border-left:1px solid var(--hair);color:var(--ink-dim);
+    font-family:inherit;font-size:11px;letter-spacing:.12em;text-transform:uppercase;
+    padding:0 14px;cursor:pointer;}
+  .ctrl button:hover{color:var(--sand);}
+  .ctrl button.on{color:var(--phosphor);}
+
+  .keys{position:relative;width:100%;height:148px;user-select:none;touch-action:none;
+    border:1px solid var(--hair);border-radius:6px;background:#070a10;overflow:hidden;}
+  .wkey,.bkey{position:absolute;top:0;cursor:pointer;}
+  .wkey{bottom:0;background:linear-gradient(#f3f6f9,var(--key-w) 70%,#cfd6df);
+    border-right:1px solid #0a0d14;display:flex;align-items:flex-end;justify-content:center;padding-bottom:7px;}
+  .wkey .name{font-family:ui-monospace,monospace;font-size:9px;color:#7c8492;letter-spacing:.04em;}
+  .wkey.dn{background:linear-gradient(var(--key-w-dn),#9aa3af);}
+  .bkey{height:62%;background:linear-gradient(var(--key-b),#05070b);border-radius:0 0 3px 3px;
+    box-shadow:0 2px 4px rgba(0,0,0,.6);z-index:3;border:1px solid #05070b;}
+  .bkey.dn{background:linear-gradient(var(--key-b-dn),#161b27);}
+  .wkey.lit{box-shadow:inset 0 0 0 2px var(--phosphor), inset 0 14px 26px -8px rgba(127,227,216,.5);}
+  .bkey.lit{box-shadow:inset 0 0 0 2px var(--phosphor),0 2px 4px rgba(0,0,0,.6);}
+
+  footer{font-size:11px;color:var(--ink-dim);line-height:1.5;}
+  footer kbd{font-family:ui-monospace,monospace;background:#11151d;border:1px solid var(--hair);
+    border-radius:3px;padding:1px 5px;color:var(--ink);font-size:10px;}
+  @media (max-width:430px){ .wkey .name{display:none;} .keys{height:128px;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><div class="eyebrow">Cymatics · GPU vibration rig</div>
+      <h1>Violin into <b>sand</b></h1></div>
+    <div class="sub">play a note →<br>watch it settle</div>
+  </header>
+
+  <div class="stage">
+    <canvas id="plate"></canvas>
+    <div class="frameglow"></div>
+    <div class="nowebgl" id="nowebgl">This needs WebGL2 with float render targets.<br>Try a current desktop browser.</div>
+  </div>
+
+  <div class="bar">
+    <div class="grp"><label>Particles</label>
+      <select id="selCount">
+        <option value="50000">50,000</option>
+        <option value="100000">100,000</option>
+        <option value="250000" selected>250,000</option>
+        <option value="500000">500,000</option>
+        <option value="1000000">1,000,000</option>
+      </select>
+    </div>
+    <div class="grp"><label>Plate size</label>
+      <select id="selSize">
+        <option value="480">Small · 480</option>
+        <option value="640" selected>Medium · 640</option>
+        <option value="800">Large · 800</option>
+        <option value="1000">XL · 1000</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="readout">
+    <div class="cell"><span class="lab">Frequency</span><span class="val" id="rdFreq">—</span></div>
+    <div class="cell"><span class="lab">Note</span><span class="val" id="rdNote">—</span></div>
+    <div class="cell"><span class="lab">Mode</span><span class="val" id="rdMode">—</span></div>
+    <div class="cell"><span class="lab">FPS</span><span class="val" id="rdFps">—</span></div>
+    <div class="ctrl">
+      <button id="btnSound" class="on">Sound</button>
+      <button id="btnScatter">Scatter</button>
+    </div>
+  </div>
+
+  <div class="keys" id="keys"></div>
+
+  <footer>
+    Keys: lower octave <kbd>z s x d c v g b h n j m</kbd>, upper <kbd>q 2 w 3 e r 5 t 6 y 7 u</kbd>.
+    Hold to sustain · play chords to interfere two modes. A million grains is heavy — watch the FPS and dial it back if it stutters.
+  </footer>
+</div>
+
+<script>
+/* ============================================================
+   GPU cymatics: positions live in float textures, stepped each
+   frame by a fragment shader. CPU only rebuilds the vibration
+   field (circular-plate Chladni modes) when the played notes change.
+   ============================================================ */
+
+/* ---------- Bessel math (radial plate profile) ---------- */
+const FACT=[1,1,2,6,24,120,720,5040,40320,362880,3628800,39916800,479001600];
+const fact=n=>n<FACT.length?FACT[n]:FACT[FACT.length-1]*1e6;
+function besselJ(m,x){const half=x/2;let t=Math.pow(half,m)/fact(m);let s=t;const h2=half*half;
+  for(let k=1;k<48;k++){t*=-h2/(k*(k+m));s+=t;if(Math.abs(t)<1e-13*(Math.abs(s)+1e-12))break;}return s;}
+const zc={};
+function besselZero(m,p){const key=m+'_'+p;if(zc[key]!=null)return zc[key];
+  let prev=besselJ(m,1e-3),found=0;const step=0.04;
+  for(let x=1e-3+step;x<90;x+=step){const cur=besselJ(m,x);
+    if((prev<0)!==(cur<0)){let a=x-step,b=x,fa=prev;
+      for(let it=0;it<46;it++){const mid=(a+b)/2,fm=besselJ(m,mid);if((fa<0)!==(fm<0)){b=mid;}else{a=mid;fa=fm;}}
+      if(++found===p)return zc[key]=(a+b)/2;}prev=cur;}return zc[key]=12;}
+
+/* ---------- Notes C4..B5 + mode assignment ---------- */
+const NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const N=24, BASE=60;
+const midiFreq=m=>440*Math.pow(2,(m-69)/12);
+const notes=[];
+for(let i=0;i<N;i++){const midi=BASE+i;notes.push({midi,freq:midiFreq(midi),name:NAMES[midi%12]+(Math.floor(midi/12)-1)});}
+const pairs=[];
+for(let m=0;m<=11;m++)for(let p=1;p<=5;p++)pairs.push({m,p,score:m+p*1.55+(m===0?0.4:0)+(m===1?0.2:0)});
+pairs.sort((a,b)=>a.score-b.score);
+notes.forEach((n,i)=>{n.m=pairs[i].m;n.p=pairs[i].p;});
+const LUTN=600;
+notes.forEach(n=>{const z=besselZero(n.m,n.p);const lut=new Float32Array(LUTN);
+  for(let i=0;i<LUTN;i++)lut[i]=besselJ(n.m,z*(i/(LUTN-1)));n.lut=lut;});
+
+/* ============================================================ WebGL ============================================================ */
+const cv=document.getElementById('plate');
+const gl=cv.getContext('webgl2',{antialias:false,alpha:false,preserveDrawingBuffer:false});
+let glOK=!!gl;
+if(glOK && !gl.getExtension('EXT_color_buffer_float')) glOK=false;
+if(!glOK){ document.getElementById('nowebgl').style.display='flex'; }
+
+function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
+function prog(vs,fs){const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,vs));
+  gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));return p;}
+
+const QUAD_VS=`#version 300 es
+in vec2 aPos; out vec2 vUV;
+void main(){ vUV=aPos*0.5+0.5; gl_Position=vec4(aPos,0.0,1.0); }`;
+
+const UPDATE_FS=`#version 300 es
+precision highp float;
+uniform sampler2D uPos; uniform sampler2D uField;
+uniform ivec2 uFieldSize; uniform vec2 uCanvas;
+uniform vec2 uCenter; uniform float uR;
+uniform float uMove; uniform float uBaseJit; uniform float uFrame; uniform float uLive;
+out vec4 outPos;
+float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+float fieldAt(vec2 pos){
+  vec2 uv = pos/uCanvas * vec2(uFieldSize) - 0.5;
+  vec2 b = floor(uv); vec2 f = uv-b;
+  ivec2 i0=ivec2(clamp(b,vec2(0.0),vec2(uFieldSize)-1.0));
+  ivec2 i1=ivec2(clamp(b+1.0,vec2(0.0),vec2(uFieldSize)-1.0));
+  float a00=texelFetch(uField,ivec2(i0.x,i0.y),0).r;
+  float a10=texelFetch(uField,ivec2(i1.x,i0.y),0).r;
+  float a01=texelFetch(uField,ivec2(i0.x,i1.y),0).r;
+  float a11=texelFetch(uField,ivec2(i1.x,i1.y),0).r;
+  return mix(mix(a00,a10,f.x),mix(a01,a11,f.x),f.y);
+}
+void main(){
+  ivec2 t=ivec2(gl_FragCoord.xy);
+  vec4 P=texelFetch(uPos,t,0);
+  vec2 pos=P.xy;
+  float a = uLive>0.5 ? fieldAt(pos) : 0.0;
+  float mag = uBaseJit + a*uMove;
+  float r1 = hash(vec2(float(t.x)+uFrame*0.137, float(t.y)-uFrame*0.071));
+  float ang = r1*6.2831853;
+  vec2 np = pos + vec2(cos(ang),sin(ang))*mag;
+  vec2 d = np-uCenter; float dist=length(d);
+  if(dist>uR) np = uCenter + d*(uR/dist);
+  outPos = vec4(np, P.z, 1.0);
+}`;
+
+const POINT_VS=`#version 300 es
+precision highp float;
+uniform sampler2D uPos; uniform int uTexW; uniform vec2 uCanvas;
+void main(){
+  int id=gl_VertexID; int x=id%uTexW; int y=id/uTexW;
+  vec2 pos=texelFetch(uPos,ivec2(x,y),0).xy;
+  vec2 clip=(pos/uCanvas)*2.0-1.0; clip.y=-clip.y;
+  gl_Position=vec4(clip,0.0,1.0); gl_PointSize=1.0;
+}`;
+const POINT_FS=`#version 300 es
+precision highp float; out vec4 o;
+void main(){ o=vec4(1.0); }`;
+
+const DECAY_FS=`#version 300 es
+precision highp float; out vec4 o; void main(){ o=vec4(1.0); }`;
+
+const TONE_FS=`#version 300 es
+precision highp float;
+uniform sampler2D uAccum; uniform vec3 uBG; uniform vec3 uSand; uniform float uGain;
+in vec2 vUV; out vec4 o;
+void main(){
+  ivec2 sz=textureSize(uAccum,0);
+  ivec2 c=ivec2(vUV*vec2(sz));
+  float b=texelFetch(uAccum,c,0).r;
+  float bl=0.0;
+  bl+=texelFetch(uAccum,clamp(c+ivec2(1,0),ivec2(0),sz-1),0).r;
+  bl+=texelFetch(uAccum,clamp(c+ivec2(-1,0),ivec2(0),sz-1),0).r;
+  bl+=texelFetch(uAccum,clamp(c+ivec2(0,1),ivec2(0),sz-1),0).r;
+  bl+=texelFetch(uAccum,clamp(c+ivec2(0,-1),ivec2(0),sz-1),0).r;
+  float B=(b+bl*0.22)*uGain;
+  float v=B/(B+0.85); v=sqrt(v);
+  o=vec4(mix(uBG,uSand,v),1.0);
+}`;
+
+let updateProg,pointProg,decayProg,toneProg,quadVAO,emptyVAO;
+let uLoc={};
+if(glOK){
+  updateProg=prog(QUAD_VS,UPDATE_FS);
+  pointProg =prog(POINT_VS,POINT_FS);
+  decayProg =prog(QUAD_VS,DECAY_FS);
+  toneProg  =prog(QUAD_VS,TONE_FS);
+  // full-screen quad
+  const quad=new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+  const qb=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,qb); gl.bufferData(gl.ARRAY_BUFFER,quad,gl.STATIC_DRAW);
+  quadVAO=gl.createVertexArray(); gl.bindVertexArray(quadVAO);
+  const loc=gl.getAttribLocation(updateProg,'aPos'); // same name across quad progs
+  gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  gl.bindVertexArray(null);
+  emptyVAO=gl.createVertexArray();
+}
+
+/* ---------- dynamic GL resources (rebuilt on size / count change) ---------- */
+let W,H,cx,cy,R, COUNT,TEXW, posA,posB,fboA,fboB, accumTex,accumFBO, fieldTex, gain;
+const FIELD_RES=256;
+const fieldBuf=new Float32Array(FIELD_RES*FIELD_RES);
+
+function makePosTex(data){
+  const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,TEXW,TEXW,0,gl.RGBA,gl.FLOAT,data);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  return tex;
+}
+function makeFBO(tex){const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);return f;}
+
+function initParticles(){
+  const init=new Float32Array(TEXW*TEXW*4);
+  for(let i=0;i<TEXW*TEXW;i++){
+    const a=Math.random()*6.2831853, r=Math.sqrt(Math.random())*R;
+    init[i*4]=cx+Math.cos(a)*r; init[i*4+1]=cy+Math.sin(a)*r;
+    init[i*4+2]=Math.random(); init[i*4+3]=1;
+  }
+  if(posA) gl.deleteTexture(posA); if(posB) gl.deleteTexture(posB);
+  posA=makePosTex(init); posB=makePosTex(null);
+  if(fboA) gl.deleteFramebuffer(fboA); if(fboB) gl.deleteFramebuffer(fboB);
+  fboA=makeFBO(posA); fboB=makeFBO(posB);
+}
+function initAccum(){
+  if(accumTex) gl.deleteTexture(accumTex);
+  accumTex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,accumTex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,W,H,0,gl.RGBA,gl.HALF_FLOAT,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  if(accumFBO) gl.deleteFramebuffer(accumFBO);
+  accumFBO=makeFBO(accumTex);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,accumFBO); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+}
+function initFieldTex(){
+  if(fieldTex) return;
+  fieldTex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,fieldTex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,FIELD_RES,FIELD_RES,0,gl.RED,gl.FLOAT,fieldBuf);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+}
+
+/* ---------- field (recomputed on note change) ---------- */
+const fieldVoices=[];
+function rebuildField(){
+  fieldVoices.length=0;
+  for(const id in voices) fieldVoices.push({m:notes[+id].m,lut:notes[+id].lut});
+  // amplitude per field texel, then normalize
+  let mx=1e-4;
+  for(let fy=0;fy<FIELD_RES;fy++)for(let fx=0;fx<FIELD_RES;fx++){
+    const x=(fx+0.5)/FIELD_RES*W, y=(fy+0.5)/FIELD_RES*H;
+    const dx=x-cx,dy=y-cy,r=Math.hypot(dx,dy),idx=fy*FIELD_RES+fx;
+    if(r>R||fieldVoices.length===0){fieldBuf[idx]=0;continue;}
+    const th=Math.atan2(dy,dx),ri=(r/R)*(LUTN-1),i0=ri|0,fr=ri-i0,i1=i0<LUTN-1?i0+1:i0;
+    let v=0;
+    for(const fv of fieldVoices){const rad=fv.lut[i0]+(fv.lut[i1]-fv.lut[i0])*fr;v+=rad*Math.cos(fv.m*th);}
+    fieldBuf[idx]=v; const a=Math.abs(v); if(a>mx)mx=a;
+  }
+  if(fieldVoices.length){const inv=1/mx;for(let i=0;i<fieldBuf.length;i++)fieldBuf[i]=Math.min(1,Math.abs(fieldBuf[i])*inv);}
+  initFieldTex();
+  gl.bindTexture(gl.TEXTURE_2D,fieldTex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,FIELD_RES,FIELD_RES,0,gl.RED,gl.FLOAT,fieldBuf);
+}
+
+/* ---------- (re)build everything for current size/count ---------- */
+let MOVE, BASEJIT=0.28;
+function rebuildAll(){
+  if(!glOK) return;
+  cv.width=W; cv.height=H;
+  cx=W/2; cy=H/2; R=W*0.46;
+  MOVE=W*0.018;
+  TEXW=Math.ceil(Math.sqrt(COUNT)); // render TEXW*TEXW points
+  gain=200000/(TEXW*TEXW);
+  initParticles(); initAccum(); rebuildField();
+  frame=0;
+}
+
+/* ---------- frame loop ---------- */
+let frame=0, fpsT=performance.now(), fpsN=0;
+const rdFps=document.getElementById('rdFps');
+function draw(){
+  if(glOK){
+    const live=fieldVoices.length>0?1:0;
+    // 1. update positions  posA -> posB
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fboB);
+    gl.viewport(0,0,TEXW,TEXW);
+    gl.useProgram(updateProg);
+    gl.disable(gl.BLEND);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,posA);
+    gl.uniform1i(gl.getUniformLocation(updateProg,'uPos'),0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,fieldTex);
+    gl.uniform1i(gl.getUniformLocation(updateProg,'uField'),1);
+    gl.uniform2i(gl.getUniformLocation(updateProg,'uFieldSize'),FIELD_RES,FIELD_RES);
+    gl.uniform2f(gl.getUniformLocation(updateProg,'uCanvas'),W,H);
+    gl.uniform2f(gl.getUniformLocation(updateProg,'uCenter'),cx,cy);
+    gl.uniform1f(gl.getUniformLocation(updateProg,'uR'),R);
+    gl.uniform1f(gl.getUniformLocation(updateProg,'uMove'),MOVE);
+    gl.uniform1f(gl.getUniformLocation(updateProg,'uBaseJit'),BASEJIT);
+    gl.uniform1f(gl.getUniformLocation(updateProg,'uFrame'),frame);
+    gl.uniform1f(gl.getUniformLocation(updateProg,'uLive'),live);
+    gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    let tmp=posA;posA=posB;posB=tmp; tmp=fboA;fboA=fboB;fboB=tmp;
+
+    // 2. decay accumulation
+    gl.bindFramebuffer(gl.FRAMEBUFFER,accumFBO);
+    gl.viewport(0,0,W,H);
+    gl.useProgram(decayProg);
+    gl.enable(gl.BLEND);
+    gl.blendColor(0.84,0.84,0.84,0.84);
+    gl.blendFunc(gl.ZERO,gl.CONSTANT_COLOR);
+    gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+
+    // 3. additive points
+    gl.useProgram(pointProg);
+    gl.blendFunc(gl.ONE,gl.ONE);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,posA);
+    gl.uniform1i(gl.getUniformLocation(pointProg,'uPos'),0);
+    gl.uniform1i(gl.getUniformLocation(pointProg,'uTexW'),TEXW);
+    gl.uniform2f(gl.getUniformLocation(pointProg,'uCanvas'),W,H);
+    gl.bindVertexArray(emptyVAO); gl.drawArrays(gl.POINTS,0,TEXW*TEXW);
+
+    // 4. tonemap to screen
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    gl.viewport(0,0,W,H);
+    gl.disable(gl.BLEND);
+    gl.useProgram(toneProg);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,accumTex);
+    gl.uniform1i(gl.getUniformLocation(toneProg,'uAccum'),0);
+    const S=anyLive?[0.886,0.953,0.941]:[0.933,0.949,0.965];
+    gl.uniform3f(gl.getUniformLocation(toneProg,'uBG'),0.039,0.051,0.078);
+    gl.uniform3f(gl.getUniformLocation(toneProg,'uSand'),S[0],S[1],S[2]);
+    gl.uniform1f(gl.getUniformLocation(toneProg,'uGain'),gain);
+    gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    frame++;
+  }
+  fpsN++; const now=performance.now();
+  if(now-fpsT>=500){ rdFps.textContent=Math.round(fpsN*1000/(now-fpsT)); fpsT=now; fpsN=0; }
+  requestAnimationFrame(draw);
+}
+
+/* ============================================================ Audio (bowed violin-ish) ============================================================ */
+let audio=null,master=null,wet=null,violinWave=null,soundOn=true;
+function initAudio(){
+  if(audio)return;
+  audio=new (window.AudioContext||window.webkitAudioContext)();
+  master=audio.createGain();master.gain.value=0.9;
+  const len=audio.sampleRate*2.0,ir=audio.createBuffer(2,len,audio.sampleRate);
+  for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.4);}
+  const conv=audio.createConvolver();conv.buffer=ir;wet=audio.createGain();wet.gain.value=0.22;
+  master.connect(audio.destination);master.connect(conv);conv.connect(wet);wet.connect(audio.destination);
+  const Hh=[0,1,0.82,0.92,0.55,0.62,0.4,0.34,0.28,0.22,0.2,0.14,0.11,0.09,0.07,0.05];
+  const real=new Float32Array(Hh.length),imag=new Float32Array(Hh.length);
+  for(let i=0;i<Hh.length;i++)imag[i]=Hh[i];
+  violinWave=audio.createPeriodicWave(real,imag,{disableNormalization:false});
+}
+const voices={}; let anyLive=false;
+function noteOn(id){
+  if(voices[id])return; const note=notes[id];
+  if(soundOn){
+    initAudio(); if(audio.state==='suspended')audio.resume();
+    const t=audio.currentTime;
+    const osc=audio.createOscillator();osc.setPeriodicWave(violinWave);osc.frequency.value=note.freq;
+    const filt=audio.createBiquadFilter();filt.type='lowpass';
+    filt.frequency.value=Math.min(7200,Math.max(1600,note.freq*6));filt.Q.value=0.7;
+    const g=audio.createGain();g.gain.value=0;
+    const lfo=audio.createOscillator();lfo.frequency.value=5.3;
+    const lfoG=audio.createGain();lfoG.gain.value=0;
+    lfo.connect(lfoG);lfoG.connect(osc.frequency);
+    osc.connect(filt);filt.connect(g);g.connect(master);
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.26,t+0.08);g.gain.linearRampToValueAtTime(0.19,t+0.32);
+    lfoG.gain.setValueAtTime(0,t);lfoG.gain.linearRampToValueAtTime(note.freq*0.006,t+0.35);
+    osc.start(t);lfo.start(t);
+    voices[id]={osc,lfo,lfoG,gain:g,note};
+  } else voices[id]={note};
+  if(glOK)rebuildField();
+  litKey(id,true); anyLive=true; updateReadout(note);
+}
+function noteOff(id){
+  const v=voices[id];if(!v)return;
+  if(v.osc){const t=audio.currentTime;v.gain.gain.cancelScheduledValues(t);
+    v.gain.gain.setValueAtTime(v.gain.gain.value,t);v.gain.gain.linearRampToValueAtTime(0,t+0.34);
+    v.osc.stop(t+0.4);v.lfo.stop(t+0.4);}
+  delete voices[id]; litKey(id,false); if(glOK)rebuildField();
+  if(Object.keys(voices).length===0)anyLive=false;
+}
+
+/* ---------- readout ---------- */
+const rdFreq=document.getElementById('rdFreq'),rdNote=document.getElementById('rdNote'),rdMode=document.getElementById('rdMode');
+function updateReadout(n){
+  rdFreq.textContent=n.freq.toFixed(1)+' Hz';rdFreq.classList.add('live');
+  rdNote.textContent=n.name;rdNote.classList.add('live');
+  rdMode.textContent='m='+n.m+' p='+n.p;rdMode.classList.add('live');
+}
+
+/* ============================================================ Keyboard UI ============================================================ */
+const keysEl=document.getElementById('keys');
+const WHITE=[0,2,4,5,7,9,11]; const keyEls={};
+(function build(){
+  let whiteCount=0; for(let i=0;i<N;i++) if(WHITE.includes(notes[i].midi%12)) whiteCount++;
+  const ww=100/whiteCount; let wi=0;
+  for(let i=0;i<N;i++){
+    const semi=notes[i].midi%12, isW=WHITE.includes(semi); const el=document.createElement('div');
+    if(isW){el.className='wkey';el.style.left=(wi*ww)+'%';el.style.width=ww+'%';
+      const nm=document.createElement('span');nm.className='name';nm.textContent=notes[i].name;el.appendChild(nm);
+      keysEl.appendChild(el);wi++;}
+    else{el.className='bkey';el.style.left=((wi*ww)-(ww*0.30))+'%';el.style.width=(ww*0.6)+'%';keysEl.appendChild(el);}
+    el.dataset.id=i; keyEls[i]=el;
+  }
+})();
+function litKey(id,on){const el=keyEls[id];if(!el)return;el.classList.toggle('lit',on);el.classList.toggle('dn',on);}
+const pointerNote={};
+function noteFromPoint(x,y){const els=document.elementsFromPoint(x,y);for(const e of els)if(e.dataset&&e.dataset.id!=null)return +e.dataset.id;return null;}
+keysEl.addEventListener('pointerdown',e=>{e.preventDefault();keysEl.setPointerCapture(e.pointerId);
+  const id=noteFromPoint(e.clientX,e.clientY);if(id!=null){pointerNote[e.pointerId]=id;noteOn(id);}});
+keysEl.addEventListener('pointermove',e=>{if(pointerNote[e.pointerId]==null)return;
+  const id=noteFromPoint(e.clientX,e.clientY);
+  if(id!=null&&id!==pointerNote[e.pointerId]){noteOff(pointerNote[e.pointerId]);pointerNote[e.pointerId]=id;noteOn(id);}});
+function endP(e){const id=pointerNote[e.pointerId];if(id!=null){noteOff(id);delete pointerNote[e.pointerId];}}
+keysEl.addEventListener('pointerup',endP);keysEl.addEventListener('pointercancel',endP);keysEl.addEventListener('pointerleave',endP);
+const KEYMAP={'z':0,'s':1,'x':2,'d':3,'c':4,'v':5,'g':6,'b':7,'h':8,'n':9,'j':10,'m':11,
+  'q':12,'2':13,'w':14,'3':15,'e':16,'r':17,'5':18,'t':19,'6':20,'y':21,'7':22,'u':23};
+const downK={};
+addEventListener('keydown',e=>{if(e.repeat)return;const k=e.key.toLowerCase();if(KEYMAP[k]!=null){e.preventDefault();downK[k]=true;noteOn(KEYMAP[k]);}});
+addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(KEYMAP[k]!=null&&downK[k]){downK[k]=false;noteOff(KEYMAP[k]);}});
+
+/* ---------- controls ---------- */
+const btnSound=document.getElementById('btnSound');
+btnSound.addEventListener('click',()=>{soundOn=!soundOn;btnSound.classList.toggle('on',soundOn);
+  btnSound.textContent=soundOn?'Sound':'Muted';if(soundOn)initAudio();});
+document.getElementById('btnScatter').addEventListener('click',()=>{if(glOK){initParticles();initAccum();}});
+const selCount=document.getElementById('selCount'),selSize=document.getElementById('selSize');
+selCount.addEventListener('change',()=>{COUNT=+selCount.value;rebuildAll();});
+selSize.addEventListener('change',()=>{W=H=+selSize.value;rebuildAll();});
+
+/* ---------- boot ---------- */
+COUNT=+selCount.value; W=H=+selSize.value;
+if(glOK){ rebuildAll(); }
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
