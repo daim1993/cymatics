@@ -84,7 +84,7 @@
 <div class="wrap">
   <header>
     <div><div class="eyebrow">Cymatics · GPU vibration rig</div>
-      <h1>Violin into <b>sand</b></h1></div>
+      <h1><span id="insName">Violin</span> into <b>sand</b></h1></div>
     <div class="sub">play a note →<br>watch it settle</div>
   </header>
 
@@ -95,6 +95,13 @@
   </div>
 
   <div class="bar">
+    <div class="grp"><label>Instrument</label>
+      <select id="selInstrument">
+        <option value="violin" selected>Violin</option>
+        <option value="piano">Piano</option>
+        <option value="guitar">Guitar</option>
+      </select>
+    </div>
     <div class="grp"><label>Particles</label>
       <select id="selCount">
         <option value="50000">50,000</option>
@@ -170,12 +177,16 @@ const N=24, BASE=60;
 const midiFreq=m=>440*Math.pow(2,(m-69)/12);
 const notes=[];
 for(let i=0;i<N;i++){const midi=BASE+i;notes.push({midi,freq:midiFreq(midi),name:NAMES[midi%12]+(Math.floor(midi/12)-1)});}
-// square-plate Chladni modes: each note -> a standing-wave pair (n,m),
-// ordered by sqrt(n^2+m^2) so higher notes give busier figures.
+// square-plate Chladni modes: each note -> a standing-wave pair (n,m) with a
+// symmetry sign s. n!=m gets BOTH the a-b and a+b figures (two distinct shapes
+// per pair), ordered by sqrt(n^2+m^2) so higher notes give busier figures.
 const pairs=[];
-for(let n=1;n<=8;n++)for(let m=n;m<=8;m++)pairs.push({n,m,score:n*n+m*m});
+for(let n=1;n<=9;n++)for(let m=n;m<=9;m++){
+  if(n===m){ pairs.push({n,m,s:1,score:n*n+m*m}); }
+  else { pairs.push({n,m,s:-1,score:n*n+m*m}); pairs.push({n,m,s:1,score:n*n+m*m+0.5}); }
+}
 pairs.sort((a,b)=>a.score-b.score);
-notes.forEach((nt,i)=>{nt.n=pairs[i].n;nt.m=pairs[i].m;});
+notes.forEach((nt,i)=>{const p=pairs[i];nt.n=p.n;nt.m=p.m;nt.s=p.s;});
 
 /* ============================================================ WebGL ============================================================ */
 const cv=document.getElementById('plate');
@@ -199,7 +210,7 @@ precision highp float;
 uniform sampler2D uPos; uniform sampler2D uField;
 uniform ivec2 uFieldSize; uniform vec2 uCanvas;
 uniform vec2 uCenter; uniform float uR;
-uniform float uMove; uniform float uBaseJit; uniform float uFrame; uniform float uLive;
+uniform float uMove; uniform float uBaseJit; uniform float uFrame; uniform float uLive; uniform float uSharp; uniform float uDrift; uniform float uGradEps;
 out vec4 outPos;
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float fieldAt(vec2 pos){
@@ -218,10 +229,21 @@ void main(){
   vec4 P=texelFetch(uPos,t,0);
   vec2 pos=P.xy;
   float a = uLive>0.5 ? fieldAt(pos) : 0.0;
-  float mag = uBaseJit + a*uMove;
+  vec2 np = pos;
+  if(uLive>0.5){
+    // gradient of the vibration amplitude (points uphill, toward an antinode)
+    float e=uGradEps;
+    float ax1=fieldAt(pos+vec2(e,0.0)), ax0=fieldAt(pos-vec2(e,0.0));
+    float ay1=fieldAt(pos+vec2(0.0,e)), ay0=fieldAt(pos-vec2(0.0,e));
+    vec2 g=vec2(ax1-ax0, ay1-ay0); float gl2=length(g);
+    // active pull DOWNHILL toward the nearest nodal line; eases to 0 right on the line
+    if(gl2>1e-6) np += (-g/gl2) * (uDrift * a);
+  }
+  float as = pow(clamp(a,0.0,1.0), uSharp);  // sharpened jitter: lively at antinodes, calm on lines
+  float mag = uBaseJit + as*uMove;            // residual jitter also dislodges grains stuck on antinode peaks
   float r1 = hash(vec2(float(t.x)+uFrame*0.137, float(t.y)-uFrame*0.071));
   float ang = r1*6.2831853;
-  vec2 np = pos + vec2(cos(ang),sin(ang))*mag;
+  np += vec2(cos(ang),sin(ang))*mag;
   vec2 d = np-uCenter;
   np = uCenter + clamp(d, vec2(-uR), vec2(uR));
   outPos = vec4(np, P.z, 1.0);
@@ -256,7 +278,7 @@ void main(){
   bl+=texelFetch(uAccum,clamp(c+ivec2(-1,0),ivec2(0),sz-1),0).r;
   bl+=texelFetch(uAccum,clamp(c+ivec2(0,1),ivec2(0),sz-1),0).r;
   bl+=texelFetch(uAccum,clamp(c+ivec2(0,-1),ivec2(0),sz-1),0).r;
-  float B=(b+bl*0.22)*uGain;
+  float B=(b+bl*0.14)*uGain;
   float v=B/(B+0.85); v=sqrt(v);
   o=vec4(mix(uBG,uSand,v),1.0);
 }`;
@@ -280,7 +302,7 @@ if(glOK){
 
 /* ---------- dynamic GL resources (rebuilt on size / count change) ---------- */
 let W,H,cx,cy,R, COUNT,TEXW, posA,posB,fboA,fboB, accumTex,accumFBO, fieldTex, gain;
-const FIELD_RES=256;
+const FIELD_RES=512;
 const fieldBuf=new Float32Array(FIELD_RES*FIELD_RES);
 
 function makePosTex(data){
@@ -332,7 +354,7 @@ function initFieldTex(){
 const fieldVoices=[];
 function rebuildField(){
   fieldVoices.length=0;
-  for(const id in voices) fieldVoices.push({n:notes[+id].n,m:notes[+id].m});
+  for(const id in voices) fieldVoices.push({n:notes[+id].n,m:notes[+id].m,s:notes[+id].s});
   const x0=cx-R, y0=cy-R, side=2*R, PI=Math.PI;
   let mx=1e-4;
   for(let fy=0;fy<FIELD_RES;fy++)for(let fx=0;fx<FIELD_RES;fx++){
@@ -343,7 +365,7 @@ function rebuildField(){
     for(const fv of fieldVoices){
       const a=Math.cos(fv.n*PI*u)*Math.cos(fv.m*PI*vv);
       const b=Math.cos(fv.m*PI*u)*Math.cos(fv.n*PI*vv);
-      v += (fv.n===fv.m) ? a : (a-b);   // classic square Chladni figure
+      v += (fv.n===fv.m) ? a : (a + fv.s*b);   // s=-1 -> a-b, s=+1 -> a+b
     }
     fieldBuf[idx]=v; const aa=Math.abs(v); if(aa>mx)mx=aa;
   }
@@ -354,14 +376,16 @@ function rebuildField(){
 }
 
 /* ---------- (re)build everything for current size/count ---------- */
-let MOVE, BASEJIT=0.14;
+let MOVE, BASEJIT=0.06, SHARP=0.5, DRIFT, GRADEPS;   // DRIFT = active pull toward nodal lines
 function rebuildAll(){
   if(!glOK) return;
   cv.width=W; cv.height=H;
   cx=W/2; cy=H/2; R=W*0.47;          // R = half-side of the square plate
-  MOVE=W*0.030;                       // stronger antinode kick -> sharper, more visible pattern
+  MOVE=W*0.018;                       // residual random jitter (lowered: drift now does the transport)
+  DRIFT=W*0.012;                      // strength of the active pull toward nodal lines
+  GRADEPS=W/FIELD_RES*1.5;            // gradient sample distance (~1.5 field texels)
   TEXW=Math.ceil(Math.sqrt(COUNT)); // render TEXW*TEXW points
-  gain=330000/(TEXW*TEXW);
+  gain=400000/(TEXW*TEXW);
   initParticles(); initAccum(); rebuildField();
   frame=0;
 }
@@ -402,6 +426,9 @@ function draw(){
     gl.uniform1f(gl.getUniformLocation(updateProg,'uBaseJit'),BASEJIT);
     gl.uniform1f(gl.getUniformLocation(updateProg,'uFrame'),frame);
     gl.uniform1f(gl.getUniformLocation(updateProg,'uLive'),live);
+    gl.uniform1f(gl.getUniformLocation(updateProg,'uSharp'),SHARP);
+    gl.uniform1f(gl.getUniformLocation(updateProg,'uDrift'),DRIFT);
+    gl.uniform1f(gl.getUniformLocation(updateProg,'uGradEps'),GRADEPS);
     gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
     let tmp=posA;posA=posB;posB=tmp; tmp=fboA;fboA=fboB;fboB=tmp;
 
@@ -442,8 +469,24 @@ function draw(){
   requestAnimationFrame(draw);
 }
 
-/* ============================================================ Audio (bowed violin-ish) ============================================================ */
-let audio=null,master=null,wet=null,violinWave=null,soundOn=true;
+/* ============================================================ Audio (selectable instrument) ============================================================ */
+let audio=null,master=null,wet=null,soundOn=true;
+const waves={}; let instrument='violin';
+
+/* Each instrument = harmonic profile + envelope/filter behaviour.
+   sustained:true  -> bowed (holds while key down, vibrato)  [violin]
+   sustained:false -> struck/plucked (decays on its own even while held, no vibrato) [piano, guitar] */
+const INSTRUMENTS={
+  violin:{ harmonics:[0,1,0.82,0.92,0.55,0.62,0.4,0.34,0.28,0.22,0.2,0.14,0.11,0.09,0.07,0.05],
+    sustained:true, attack:0.08, peak:0.26, sustain:0.19, settle:0.32, release:0.34,
+    filtMul:6, filtQ:0.7, vibrato:0.006, vibHz:5.3 },
+  piano:{  harmonics:[0,1,0.62,0.46,0.50,0.32,0.26,0.19,0.16,0.11,0.09,0.06,0.05,0.04,0.03,0.02],
+    sustained:false, attack:0.004, peak:0.5, decayTau:0.9, release:0.18,
+    filtMul:8, filtMul2:3, sweepTau:0.5, filtQ:0.6 },
+  guitar:{ harmonics:[0,1,0.72,0.6,0.42,0.48,0.34,0.30,0.22,0.20,0.14,0.12,0.08,0.06,0.05,0.03],
+    sustained:false, attack:0.005, peak:0.46, decayTau:0.7, release:0.12,
+    filtMul:9, filtMul2:3.5, sweepTau:0.18, filtQ:1.0 },
+};
 function initAudio(){
   if(audio)return;
   audio=new (window.AudioContext||window.webkitAudioContext)();
@@ -452,38 +495,57 @@ function initAudio(){
   for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.4);}
   const conv=audio.createConvolver();conv.buffer=ir;wet=audio.createGain();wet.gain.value=0.22;
   master.connect(audio.destination);master.connect(conv);conv.connect(wet);wet.connect(audio.destination);
-  const Hh=[0,1,0.82,0.92,0.55,0.62,0.4,0.34,0.28,0.22,0.2,0.14,0.11,0.09,0.07,0.05];
-  const real=new Float32Array(Hh.length),imag=new Float32Array(Hh.length);
-  for(let i=0;i<Hh.length;i++)imag[i]=Hh[i];
-  violinWave=audio.createPeriodicWave(real,imag,{disableNormalization:false});
+  for(const k in INSTRUMENTS){
+    const H=INSTRUMENTS[k].harmonics;
+    const real=new Float32Array(H.length),imag=new Float32Array(H.length);
+    for(let i=0;i<H.length;i++)imag[i]=H[i];
+    waves[k]=audio.createPeriodicWave(real,imag,{disableNormalization:false});
+  }
 }
 const voices={}; let anyLive=false;
 function noteOn(id){
   if(voices[id])return; const note=notes[id];
   if(soundOn){
     initAudio(); if(audio.state==='suspended')audio.resume();
-    const t=audio.currentTime;
-    const osc=audio.createOscillator();osc.setPeriodicWave(violinWave);osc.frequency.value=note.freq;
-    const filt=audio.createBiquadFilter();filt.type='lowpass';
-    filt.frequency.value=Math.min(7200,Math.max(1600,note.freq*6));filt.Q.value=0.7;
+    const t=audio.currentTime, ins=INSTRUMENTS[instrument];
+    const osc=audio.createOscillator();osc.setPeriodicWave(waves[instrument]);osc.frequency.value=note.freq;
+    const filt=audio.createBiquadFilter();filt.type='lowpass';filt.Q.value=ins.filtQ;
     const g=audio.createGain();g.gain.value=0;
-    const lfo=audio.createOscillator();lfo.frequency.value=5.3;
-    const lfoG=audio.createGain();lfoG.gain.value=0;
-    lfo.connect(lfoG);lfoG.connect(osc.frequency);
     osc.connect(filt);filt.connect(g);g.connect(master);
-    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.26,t+0.08);g.gain.linearRampToValueAtTime(0.19,t+0.32);
-    lfoG.gain.setValueAtTime(0,t);lfoG.gain.linearRampToValueAtTime(note.freq*0.006,t+0.35);
-    osc.start(t);lfo.start(t);
-    voices[id]={osc,lfo,lfoG,gain:g,note};
+    let lfo=null,lfoG=null;
+    if(ins.sustained){
+      filt.frequency.value=Math.min(7200,Math.max(1600,note.freq*ins.filtMul));
+      g.gain.setValueAtTime(0,t);
+      g.gain.linearRampToValueAtTime(ins.peak,t+ins.attack);
+      g.gain.linearRampToValueAtTime(ins.sustain,t+ins.settle);
+      lfo=audio.createOscillator();lfo.frequency.value=ins.vibHz;
+      lfoG=audio.createGain();lfoG.gain.value=0;
+      lfo.connect(lfoG);lfoG.connect(osc.frequency);
+      lfoG.gain.setValueAtTime(0,t);lfoG.gain.linearRampToValueAtTime(note.freq*ins.vibrato,t+0.35);
+      lfo.start(t);
+    } else {
+      // struck/plucked: bright pluck that closes down, gain decays on its own
+      const hi=Math.min(11000,Math.max(2000,note.freq*ins.filtMul));
+      const lo=Math.min(7000,Math.max(900,note.freq*ins.filtMul2));
+      filt.frequency.setValueAtTime(hi,t);
+      filt.frequency.setTargetAtTime(lo,t+ins.attack,ins.sweepTau);
+      g.gain.setValueAtTime(0,t);
+      g.gain.linearRampToValueAtTime(ins.peak,t+ins.attack);
+      g.gain.setTargetAtTime(0.0001,t+ins.attack,ins.decayTau);
+    }
+    osc.start(t);
+    voices[id]={osc,lfo,lfoG,gain:g,note,ins};
   } else voices[id]={note};
   if(glOK)rebuildField();
   litKey(id,true); anyLive=true; updateReadout(note);
 }
 function noteOff(id){
   const v=voices[id];if(!v)return;
-  if(v.osc){const t=audio.currentTime;v.gain.gain.cancelScheduledValues(t);
-    v.gain.gain.setValueAtTime(v.gain.gain.value,t);v.gain.gain.linearRampToValueAtTime(0,t+0.34);
-    v.osc.stop(t+0.4);v.lfo.stop(t+0.4);}
+  if(v.osc){const t=audio.currentTime, rel=(v.ins?v.ins.release:0.34);
+    v.gain.gain.cancelScheduledValues(t);
+    v.gain.gain.setValueAtTime(Math.max(0.0001,v.gain.gain.value),t);
+    v.gain.gain.linearRampToValueAtTime(0,t+rel);
+    v.osc.stop(t+rel+0.05); if(v.lfo)v.lfo.stop(t+rel+0.05);}
   delete voices[id]; litKey(id,false); if(glOK)rebuildField();
   if(Object.keys(voices).length===0)anyLive=false;
 }
@@ -536,6 +598,12 @@ const selCount=document.getElementById('selCount'),selSize=document.getElementBy
 selCount.addEventListener('change',()=>{COUNT=+selCount.value;rebuildAll();});
 selSize.addEventListener('change',()=>{W=H=+selSize.value;rebuildAll();});
 selColor.addEventListener('change',()=>{palette=PALETTES[selColor.value]||PALETTES.sand;});
+const selInstrument=document.getElementById('selInstrument'),insName=document.getElementById('insName');
+selInstrument.addEventListener('change',()=>{
+  instrument=selInstrument.value;
+  insName.textContent=instrument.charAt(0).toUpperCase()+instrument.slice(1);
+  if(soundOn)initAudio();
+});
 
 /* ---------- boot ---------- */
 COUNT=+selCount.value; W=H=+selSize.value;
