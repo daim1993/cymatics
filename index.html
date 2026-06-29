@@ -112,6 +112,17 @@
         <option value="1000">XL · 1000</option>
       </select>
     </div>
+    <div class="grp"><label>Color</label>
+      <select id="selColor">
+        <option value="sand" selected>Sand</option>
+        <option value="phosphor">Phosphor</option>
+        <option value="ice">Ice</option>
+        <option value="amber">Amber</option>
+        <option value="ember">Ember</option>
+        <option value="magenta">Magenta</option>
+        <option value="mono">Mono</option>
+      </select>
+    </div>
   </div>
 
   <div class="readout">
@@ -137,7 +148,7 @@
 /* ============================================================
    GPU cymatics: positions live in float textures, stepped each
    frame by a fragment shader. CPU only rebuilds the vibration
-   field (circular-plate Chladni modes) when the played notes change.
+   field (square-plate Chladni modes) when the played notes change.
    ============================================================ */
 
 /* ---------- Bessel math (radial plate profile) ---------- */
@@ -159,13 +170,12 @@ const N=24, BASE=60;
 const midiFreq=m=>440*Math.pow(2,(m-69)/12);
 const notes=[];
 for(let i=0;i<N;i++){const midi=BASE+i;notes.push({midi,freq:midiFreq(midi),name:NAMES[midi%12]+(Math.floor(midi/12)-1)});}
+// square-plate Chladni modes: each note -> a standing-wave pair (n,m),
+// ordered by sqrt(n^2+m^2) so higher notes give busier figures.
 const pairs=[];
-for(let m=0;m<=11;m++)for(let p=1;p<=5;p++)pairs.push({m,p,score:m+p*1.55+(m===0?0.4:0)+(m===1?0.2:0)});
+for(let n=1;n<=8;n++)for(let m=n;m<=8;m++)pairs.push({n,m,score:n*n+m*m});
 pairs.sort((a,b)=>a.score-b.score);
-notes.forEach((n,i)=>{n.m=pairs[i].m;n.p=pairs[i].p;});
-const LUTN=600;
-notes.forEach(n=>{const z=besselZero(n.m,n.p);const lut=new Float32Array(LUTN);
-  for(let i=0;i<LUTN;i++)lut[i]=besselJ(n.m,z*(i/(LUTN-1)));n.lut=lut;});
+notes.forEach((nt,i)=>{nt.n=pairs[i].n;nt.m=pairs[i].m;});
 
 /* ============================================================ WebGL ============================================================ */
 const cv=document.getElementById('plate');
@@ -212,8 +222,8 @@ void main(){
   float r1 = hash(vec2(float(t.x)+uFrame*0.137, float(t.y)-uFrame*0.071));
   float ang = r1*6.2831853;
   vec2 np = pos + vec2(cos(ang),sin(ang))*mag;
-  vec2 d = np-uCenter; float dist=length(d);
-  if(dist>uR) np = uCenter + d*(uR/dist);
+  vec2 d = np-uCenter;
+  np = uCenter + clamp(d, vec2(-uR), vec2(uR));
   outPos = vec4(np, P.z, 1.0);
 }`;
 
@@ -288,8 +298,7 @@ function makeFBO(tex){const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAME
 function initParticles(){
   const init=new Float32Array(TEXW*TEXW*4);
   for(let i=0;i<TEXW*TEXW;i++){
-    const a=Math.random()*6.2831853, r=Math.sqrt(Math.random())*R;
-    init[i*4]=cx+Math.cos(a)*r; init[i*4+1]=cy+Math.sin(a)*r;
+    init[i*4]=cx+(Math.random()*2-1)*R; init[i*4+1]=cy+(Math.random()*2-1)*R;
     init[i*4+2]=Math.random(); init[i*4+3]=1;
   }
   if(posA) gl.deleteTexture(posA); if(posB) gl.deleteTexture(posB);
@@ -323,17 +332,20 @@ function initFieldTex(){
 const fieldVoices=[];
 function rebuildField(){
   fieldVoices.length=0;
-  for(const id in voices) fieldVoices.push({m:notes[+id].m,lut:notes[+id].lut});
-  // amplitude per field texel, then normalize
+  for(const id in voices) fieldVoices.push({n:notes[+id].n,m:notes[+id].m});
+  const x0=cx-R, y0=cy-R, side=2*R, PI=Math.PI;
   let mx=1e-4;
   for(let fy=0;fy<FIELD_RES;fy++)for(let fx=0;fx<FIELD_RES;fx++){
-    const x=(fx+0.5)/FIELD_RES*W, y=(fy+0.5)/FIELD_RES*H;
-    const dx=x-cx,dy=y-cy,r=Math.hypot(dx,dy),idx=fy*FIELD_RES+fx;
-    if(r>R||fieldVoices.length===0){fieldBuf[idx]=0;continue;}
-    const th=Math.atan2(dy,dx),ri=(r/R)*(LUTN-1),i0=ri|0,fr=ri-i0,i1=i0<LUTN-1?i0+1:i0;
+    const x=(fx+0.5)/FIELD_RES*W, y=(fy+0.5)/FIELD_RES*H, idx=fy*FIELD_RES+fx;
+    const u=(x-x0)/side, vv=(y-y0)/side;
+    if(u<0||u>1||vv<0||vv>1||fieldVoices.length===0){fieldBuf[idx]=0;continue;}
     let v=0;
-    for(const fv of fieldVoices){const rad=fv.lut[i0]+(fv.lut[i1]-fv.lut[i0])*fr;v+=rad*Math.cos(fv.m*th);}
-    fieldBuf[idx]=v; const a=Math.abs(v); if(a>mx)mx=a;
+    for(const fv of fieldVoices){
+      const a=Math.cos(fv.n*PI*u)*Math.cos(fv.m*PI*vv);
+      const b=Math.cos(fv.m*PI*u)*Math.cos(fv.n*PI*vv);
+      v += (fv.n===fv.m) ? a : (a-b);   // classic square Chladni figure
+    }
+    fieldBuf[idx]=v; const aa=Math.abs(v); if(aa>mx)mx=aa;
   }
   if(fieldVoices.length){const inv=1/mx;for(let i=0;i<fieldBuf.length;i++)fieldBuf[i]=Math.min(1,Math.abs(fieldBuf[i])*inv);}
   initFieldTex();
@@ -342,17 +354,30 @@ function rebuildField(){
 }
 
 /* ---------- (re)build everything for current size/count ---------- */
-let MOVE, BASEJIT=0.28;
+let MOVE, BASEJIT=0.14;
 function rebuildAll(){
   if(!glOK) return;
   cv.width=W; cv.height=H;
-  cx=W/2; cy=H/2; R=W*0.46;
-  MOVE=W*0.018;
+  cx=W/2; cy=H/2; R=W*0.47;          // R = half-side of the square plate
+  MOVE=W*0.030;                       // stronger antinode kick -> sharper, more visible pattern
   TEXW=Math.ceil(Math.sqrt(COUNT)); // render TEXW*TEXW points
-  gain=200000/(TEXW*TEXW);
+  gain=330000/(TEXW*TEXW);
   initParticles(); initAccum(); rebuildField();
   frame=0;
 }
+
+/* ---------- color palettes ----------
+   bg = plate background, idle = grain color at rest, live = grain color while a note rings */
+const PALETTES={
+  sand:    {bg:[0.039,0.051,0.078], idle:[0.933,0.949,0.965], live:[0.886,0.953,0.941]},
+  phosphor:{bg:[0.020,0.043,0.043], idle:[0.498,0.890,0.847], live:[0.580,1.000,0.890]},
+  ice:     {bg:[0.027,0.043,0.078], idle:[0.741,0.871,1.000], live:[0.600,0.820,1.000]},
+  amber:   {bg:[0.063,0.043,0.020], idle:[1.000,0.812,0.451], live:[1.000,0.737,0.298]},
+  ember:   {bg:[0.071,0.027,0.024], idle:[1.000,0.541,0.388], live:[1.000,0.380,0.290]},
+  magenta: {bg:[0.063,0.024,0.063], idle:[1.000,0.612,0.918], live:[1.000,0.450,0.880]},
+  mono:    {bg:[0.000,0.000,0.000], idle:[1.000,1.000,1.000], live:[0.900,0.900,0.900]},
+};
+let palette=PALETTES.sand;
 
 /* ---------- frame loop ---------- */
 let frame=0, fpsT=performance.now(), fpsN=0;
@@ -405,8 +430,8 @@ function draw(){
     gl.useProgram(toneProg);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,accumTex);
     gl.uniform1i(gl.getUniformLocation(toneProg,'uAccum'),0);
-    const S=anyLive?[0.886,0.953,0.941]:[0.933,0.949,0.965];
-    gl.uniform3f(gl.getUniformLocation(toneProg,'uBG'),0.039,0.051,0.078);
+    const S=anyLive?palette.live:palette.idle, BGc=palette.bg;
+    gl.uniform3f(gl.getUniformLocation(toneProg,'uBG'),BGc[0],BGc[1],BGc[2]);
     gl.uniform3f(gl.getUniformLocation(toneProg,'uSand'),S[0],S[1],S[2]);
     gl.uniform1f(gl.getUniformLocation(toneProg,'uGain'),gain);
     gl.bindVertexArray(quadVAO); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
@@ -468,7 +493,7 @@ const rdFreq=document.getElementById('rdFreq'),rdNote=document.getElementById('r
 function updateReadout(n){
   rdFreq.textContent=n.freq.toFixed(1)+' Hz';rdFreq.classList.add('live');
   rdNote.textContent=n.name;rdNote.classList.add('live');
-  rdMode.textContent='m='+n.m+' p='+n.p;rdMode.classList.add('live');
+  rdMode.textContent='n='+n.n+' m='+n.m;rdMode.classList.add('live');
 }
 
 /* ============================================================ Keyboard UI ============================================================ */
@@ -507,9 +532,10 @@ const btnSound=document.getElementById('btnSound');
 btnSound.addEventListener('click',()=>{soundOn=!soundOn;btnSound.classList.toggle('on',soundOn);
   btnSound.textContent=soundOn?'Sound':'Muted';if(soundOn)initAudio();});
 document.getElementById('btnScatter').addEventListener('click',()=>{if(glOK){initParticles();initAccum();}});
-const selCount=document.getElementById('selCount'),selSize=document.getElementById('selSize');
+const selCount=document.getElementById('selCount'),selSize=document.getElementById('selSize'),selColor=document.getElementById('selColor');
 selCount.addEventListener('change',()=>{COUNT=+selCount.value;rebuildAll();});
 selSize.addEventListener('change',()=>{W=H=+selSize.value;rebuildAll();});
+selColor.addEventListener('change',()=>{palette=PALETTES[selColor.value]||PALETTES.sand;});
 
 /* ---------- boot ---------- */
 COUNT=+selCount.value; W=H=+selSize.value;
